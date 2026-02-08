@@ -1,0 +1,74 @@
+version: '3.8'
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: lokalscript-mysql
+    restart: always
+    # Port 9906 tetap dipertahankan sesuai request-mu
+    command: --port=9906 --default-authentication-plugin=mysql_native_password
+    environment:
+      # REKOMENDASI: Gunakan password di cloud, jangan kosong
+      MYSQL_ROOT_PASSWORD: "password_kuat_disini" 
+      MYSQL_DATABASE: lokal-script
+      MYSQL_TCP_PORT: 9906
+    ports:
+      - "9906:9906"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./lokalscript_db.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./init-db.sh:/docker-entrypoint-initdb.d/02-init.sh:ro
+    networks:
+      - lokalscript-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--port=9906", "-u", "root", "-p$$MYSQL_ROOT_PASSWORD"]
+      timeout: 10s
+      retries: 10
+      interval: 10s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lokalscript-app
+    restart: always
+    ports:
+      # Di Dewacloud, port luar sebaiknya dipetakan ke 80 atau gunakan Endpoints
+      - "80:9999" 
+    environment:
+      - NODE_ENV=production # Ubah ke production
+      - DATABASE_URL=mysql://root:password_kuat_disini@mysql:9906/lokal-script
+      - JWT_SECRET=${JWT_SECRET} # Gunakan env var agar aman
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - SERPAPI_KEY=${SERPAPI_KEY}
+      - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - PORT=9999
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - lokalscript-network
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: lokalscript-phpmyadmin
+    restart: unless-stopped
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 9906
+      PMA_ARBITRARY: 1
+    ports:
+      - "9090:80"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - lokalscript-network
+
+volumes:
+  mysql_data:
+
+networks:
+  lokalscript-network:
+    driver: bridge

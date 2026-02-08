@@ -1,0 +1,626 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id         Int      @id @default(autoincrement())
+  email      String   @unique
+  password   String
+  full_name  String   @map("full_name")
+  role       Role     @default(user)
+  created_at DateTime @default(now()) @map("created_at")
+  updated_at DateTime @updatedAt @map("updated_at")
+
+  profile            Profile?
+  certificates       Certificate[]
+  user_badges        UserBadge[]
+  user_challenges    UserCompleteChallenge[]
+  articles           Article[]
+  comments           ArticleComment[]
+  comment_votes      UserCommentVote[]
+  bookmarks          UserArticleBookmark[]
+  quiz_attempts      QuizAttempt[]
+  endangered_reports EndangeredReport[]      @relation("UserReports")
+  reviewed_reports   EndangeredReport[]      @relation("ReviewedReports")
+  scan_history       ScanHistory[]
+  contributor        Contributor?
+
+  @@map("users")
+}
+
+model Profile {
+  id                Int      @id @default(autoincrement())
+  user_id           Int      @unique @map("user_id")
+  bio               String?  @db.Text
+  avatar            String?
+  provinces_visited Int      @default(0) @map("provinces_visited")
+  badges_earned     Int      @default(0) @map("badges_earned")
+  created_at        DateTime @default(now()) @map("created_at")
+  updated_at        DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model Certificate {
+  id              Int      @id @default(autoincrement())
+  user_id         Int      @map("user_id")
+  title           String
+  description     String?  @db.Text
+  date_earned     DateTime @map("date_earned")
+  certificate_url String?  @map("certificate_url")
+  created_at      DateTime @default(now()) @map("created_at")
+  updated_at      DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@map("certificates")
+}
+
+enum Role {
+  user
+  admin
+  contributor
+  petugas
+}
+
+model Badge {
+  id          Int           @id @default(autoincrement())
+  name        String
+  description String        @db.Text
+  icon        String // URL or icon identifier
+  category    BadgeCategory
+  requirement String        @db.Text // Description of how to earn
+  points      Int           @default(0)
+  created_at  DateTime      @default(now()) @map("created_at")
+  updated_at  DateTime      @updatedAt @map("updated_at")
+
+  user_badges UserBadge[]
+
+  @@map("badges")
+}
+
+model UserBadge {
+  id         Int      @id @default(autoincrement())
+  user_id    Int      @map("user_id")
+  badge_id   Int      @map("badge_id")
+  earned_at  DateTime @default(now()) @map("earned_at")
+  created_at DateTime @default(now()) @map("created_at")
+  updated_at DateTime @updatedAt @map("updated_at")
+
+  user  User  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  badge Badge @relation(fields: [badge_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, badge_id])
+  @@map("user_badges")
+}
+
+model Challenge {
+  id           Int                 @id @default(autoincrement())
+  title        String
+  description  String              @db.Text
+  category     ChallengeCategory
+  difficulty   ChallengeDifficulty
+  points       Int                 @default(0)
+  requirements String              @db.Text // JSON or text description
+  created_at   DateTime            @default(now()) @map("created_at")
+  updated_at   DateTime            @updatedAt @map("updated_at")
+
+  user_challenges UserCompleteChallenge[]
+
+  @@map("challenges")
+}
+
+model UserCompleteChallenge {
+  id           Int      @id @default(autoincrement())
+  user_id      Int      @map("user_id")
+  challenge_id Int      @map("challenge_id")
+  completed_at DateTime @default(now()) @map("completed_at")
+  created_at   DateTime @default(now()) @map("created_at")
+  updated_at   DateTime @updatedAt @map("updated_at")
+
+  user      User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  challenge Challenge @relation(fields: [challenge_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, challenge_id])
+  @@map("user_complete_challenges")
+}
+
+enum BadgeCategory {
+  explorer
+  collector
+  master
+  social
+  special
+}
+
+enum ChallengeCategory {
+  scan
+  quiz
+  article
+  exploration
+  social
+}
+
+enum ChallengeDifficulty {
+  easy
+  medium
+  hard
+}
+
+enum ArticleStatus {
+  published
+  archive
+  draft
+}
+
+model Article {
+  id             Int      @id @default(autoincrement())
+  title          String
+  slug           String   @unique
+  excerpt        String   @db.Text
+  content        String   @db.LongText
+  featured_image String
+  author_id      Int      @map("author_id")
+  category_id    Int?     @map("category_id") // Foreign key to categories
+  tags           String?  @db.Text // JSON array of tags
+  province       String? // Related province
+  read_time      Int      @default(5) @map("read_time") // in minutes
+  views          Int      @default(0)
+  status         ArticleStatus @default(published)
+  rejection_reason String?  @db.Text @map("rejection_reason")
+  is_highlight   Boolean  @default(false) @map("is_highlight")
+  published_at   DateTime @default(now()) @map("published_at")
+  created_at     DateTime @default(now()) @map("created_at")
+  updated_at     DateTime @updatedAt @map("updated_at")
+
+  author        User                  @relation(fields: [author_id], references: [id], onDelete: Cascade)
+  category_rel  Category?             @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  comments      ArticleComment[]
+  bookmarks     UserArticleBookmark[]
+
+  @@index([slug])
+  @@index([is_highlight])
+  @@index([published_at])
+  @@index([category_id])
+  @@map("articles")
+}
+
+model ArticleComment {
+  id         Int      @id @default(autoincrement())
+  article_id Int      @map("article_id")
+  user_id    Int      @map("user_id")
+  parent_id  Int?     @map("parent_id") // For nested replies
+  content    String   @db.Text
+  upvotes    Int      @default(0)
+  downvotes  Int      @default(0)
+  created_at DateTime @default(now()) @map("created_at")
+  updated_at DateTime @updatedAt @map("updated_at")
+
+  article Article           @relation(fields: [article_id], references: [id], onDelete: Cascade)
+  user    User              @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  parent  ArticleComment?   @relation("CommentReplies", fields: [parent_id], references: [id], onDelete: Cascade)
+  replies ArticleComment[]  @relation("CommentReplies")
+  votes   UserCommentVote[]
+
+  @@index([article_id])
+  @@index([user_id])
+  @@index([parent_id])
+  @@map("article_comments")
+}
+
+model UserCommentVote {
+  id         Int      @id @default(autoincrement())
+  user_id    Int      @map("user_id")
+  comment_id Int      @map("comment_id")
+  vote_type  String   @map("vote_type") // 'upvote' or 'downvote'
+  created_at DateTime @default(now()) @map("created_at")
+
+  user    User           @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  comment ArticleComment @relation(fields: [comment_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, comment_id])
+  @@index([comment_id])
+  @@map("user_comment_votes")
+}
+
+model UserArticleBookmark {
+  id         Int      @id @default(autoincrement())
+  user_id    Int      @map("user_id")
+  article_id Int      @map("article_id")
+  created_at DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  article Article @relation(fields: [article_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, article_id])
+  @@index([article_id])
+  @@map("user_article_bookmarks")
+}
+
+model Culture {
+  id               Int              @id @default(autoincrement())
+  name             String
+  slug             String           @unique
+  subtitle         String? // e.g., "Tarian Mistis dari Gerbang Timur Jawa"
+  description      String           @db.Text
+  long_description String?          @db.Text
+  meaning          String?          @db.Text // Makna dan Filosofi
+  category_id      Int?             @map("category_id") // Foreign key to categories
+  location         String // e.g., "Ponorogo, Jawa Timur"
+  province         String // e.g., "Jawa Timur"
+  city             String // e.g., "Ponorogo"
+  latitude         Float? // For map and nearby cultures
+  longitude        Float? // For map and nearby cultures
+  status           CultureStatus    @default(published)
+  rejection_reason String?          @db.Text @map("rejection_reason")
+  is_endangered    Boolean          @default(false) // Terancam Punah
+  thumbnail        String? // Main image URL
+  map_embed_url    String?          @db.Text // Google Maps embed URL
+  created_at       DateTime         @default(now()) @map("created_at")
+  updated_at       DateTime         @updatedAt @map("updated_at")
+
+  category_rel Category?      @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  images       CultureImage[]
+  scan_history ScanHistory[]
+
+  @@index([province])
+  @@index([city])
+  @@index([category_id])
+  @@index([latitude, longitude])
+  @@map("cultures")
+}
+
+model CultureImage {
+  id            Int      @id @default(autoincrement())
+  culture_id    Int      @map("culture_id")
+  image_url     String
+  alt_text      String?
+  is_primary    Boolean  @default(false)
+  display_order Int      @default(0) @map("display_order")
+  created_at    DateTime @default(now()) @map("created_at")
+
+  culture Culture @relation(fields: [culture_id], references: [id], onDelete: Cascade)
+
+  @@index([culture_id])
+  @@map("culture_images")
+}
+
+enum CultureStatus {
+  draft
+  published
+  archive
+}
+
+// ============= CATEGORY MODEL =============
+
+model Category {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  slug        String   @unique
+  description String?  @db.Text
+  icon        String? // Emoji or icon identifier
+  type        String // "culture", "event", "article", "quiz", "general"
+  created_at  DateTime @default(now()) @map("created_at")
+  updated_at  DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  cultures      Culture[]
+  articles      Article[]
+  quizzes       Quiz[]
+  events        Event[]
+  scan_histories ScanHistory[]
+
+  @@index([type])
+  @@index([slug])
+  @@map("categories")
+}
+
+// ============= QUIZ MODELS =============
+
+model Quiz {
+  id              Int            @id @default(autoincrement())
+  title           String
+  slug            String         @unique
+  description     String?        @db.Text
+  thumbnail       String?
+  category_id     Int?           @map("category_id") // Foreign key to categories
+  difficulty      QuizDifficulty @default(medium)
+  time_limit      Int? // in minutes, null = no limit
+  total_questions Int            @default(0)
+  status          QuizStatus     @default(draft)
+  rejection_reason String?       @db.Text @map("rejection_reason")
+  created_at      DateTime       @default(now()) @map("created_at")
+  updated_at      DateTime       @updatedAt @map("updated_at")
+
+  category_rel Category?      @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  questions    QuizQuestion[]
+  attempts     QuizAttempt[]
+
+  @@index([slug])
+  @@index([status])
+  @@index([category_id])
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id           Int      @id @default(autoincrement())
+  quiz_id      Int      @map("quiz_id")
+  question     String   @db.Text
+  image_url    String?
+  explanation  String?  @db.Text
+  order_number Int      @map("order_number")
+  points       Int      @default(100)
+  created_at   DateTime @default(now()) @map("created_at")
+  updated_at   DateTime @updatedAt @map("updated_at")
+
+  quiz    Quiz         @relation(fields: [quiz_id], references: [id], onDelete: Cascade)
+  options QuizOption[]
+  answers QuizAnswer[]
+
+  @@index([quiz_id])
+  @@index([order_number])
+  @@map("quiz_questions")
+}
+
+model QuizOption {
+  id           Int      @id @default(autoincrement())
+  question_id  Int      @map("question_id")
+  option_text  String   @db.Text
+  is_correct   Boolean  @default(false)
+  order_number Int      @map("order_number")
+  created_at   DateTime @default(now()) @map("created_at")
+
+  question     QuizQuestion @relation(fields: [question_id], references: [id], onDelete: Cascade)
+  user_answers QuizAnswer[]
+
+  @@index([question_id])
+  @@map("quiz_options")
+}
+
+model QuizAttempt {
+  id              Int       @id @default(autoincrement())
+  quiz_id         Int       @map("quiz_id")
+  user_id         Int?      @map("user_id") // nullable for guest users
+  score           Int       @default(0)
+  total_points    Int       @default(0) @map("total_points")
+  correct_answers Int       @default(0) @map("correct_answers")
+  wrong_answers   Int       @default(0) @map("wrong_answers")
+  percentage      Float     @default(0)
+  time_taken      Int?      @map("time_taken") // in seconds
+  completed_at    DateTime? @map("completed_at")
+  created_at      DateTime  @default(now()) @map("created_at")
+
+  quiz    Quiz         @relation(fields: [quiz_id], references: [id], onDelete: Cascade)
+  user    User?        @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  answers QuizAnswer[]
+
+  @@index([quiz_id])
+  @@index([user_id])
+  @@index([completed_at])
+  @@map("quiz_attempts")
+}
+
+model QuizAnswer {
+  id          Int      @id @default(autoincrement())
+  attempt_id  Int      @map("attempt_id")
+  question_id Int      @map("question_id")
+  option_id   Int      @map("option_id")
+  is_correct  Boolean  @default(false)
+  answered_at DateTime @default(now()) @map("answered_at")
+
+  attempt  QuizAttempt  @relation(fields: [attempt_id], references: [id], onDelete: Cascade)
+  question QuizQuestion @relation(fields: [question_id], references: [id], onDelete: Cascade)
+  option   QuizOption   @relation(fields: [option_id], references: [id], onDelete: Cascade)
+
+  @@index([attempt_id])
+  @@index([question_id])
+  @@map("quiz_answers")
+}
+
+enum QuizStatus {
+  draft
+  published
+  archive
+}
+
+enum QuizDifficulty {
+  easy
+  medium
+  hard
+}
+
+// ============= EVENT MODELS =============
+
+model Event {
+  id                Int         @id @default(autoincrement())
+  title             String
+  slug              String      @unique
+  description       String      @db.Text
+  long_description  String?     @db.Text
+  thumbnail         String? // Main event image
+  date_start        DateTime    @map("date_start")
+  date_end          DateTime    @map("date_end")
+  time_start        String?     @map("time_start") // e.g., "10:00"
+  time_end          String?     @map("time_end") // e.g., "22:00"
+  location_name     String      @map("location_name") // e.g., "Plaza Tenggara, Gelora Bung Karno"
+  location_city     String      @map("location_city") // e.g., "Jakarta Pusat"
+  location_province String      @map("location_province") // e.g., "DKI Jakarta"
+  location_address  String?     @map("location_address") @db.Text
+  latitude          Float?
+  longitude         Float?
+  map_embed_url     String?     @map("map_embed_url") @db.Text
+  price             Int? // null = free event
+  status            EventStatus @default(available)
+  category_id       Int?        @map("category_id") // Foreign key to categories
+  organizer         String? // Event organizer name
+  contact_email     String?     @map("contact_email")
+  contact_phone     String?     @map("contact_phone")
+  website_url       String?     @map("website_url")
+  views             Int         @default(0)
+  created_at        DateTime    @default(now()) @map("created_at")
+  updated_at        DateTime    @updatedAt @map("updated_at")
+
+  category_rel Category?        @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  performers   EventPerformer[]
+  galleries    EventGallery[]
+
+  @@index([slug])
+  @@index([date_start])
+  @@index([status])
+  @@index([location_province])
+  @@index([category_id])
+  @@map("events")
+}
+
+model EventPerformer {
+  id           Int      @id @default(autoincrement())
+  event_id     Int      @map("event_id")
+  name         String
+  title        String // e.g., "Maestro Tari Kontemporer"
+  description  String   @db.Text
+  image_url    String?  @map("image_url")
+  order_number Int      @default(0) @map("order_number")
+  created_at   DateTime @default(now()) @map("created_at")
+
+  event Event @relation(fields: [event_id], references: [id], onDelete: Cascade)
+
+  @@index([event_id])
+  @@map("event_performers")
+}
+
+model EventGallery {
+  id           Int      @id @default(autoincrement())
+  event_id     Int      @map("event_id")
+  image_url    String   @map("image_url")
+  alt_text     String   @map("alt_text")
+  order_number Int      @default(0) @map("order_number")
+  created_at   DateTime @default(now()) @map("created_at")
+
+  event Event @relation(fields: [event_id], references: [id], onDelete: Cascade)
+
+  @@index([event_id])
+  @@map("event_galleries")
+}
+
+enum EventStatus {
+  available // Tiket tersedia
+  sold_out // Tiket habis
+  free // Gratis
+  cancelled // Dibatalkan
+  completed // Sudah selesai
+}
+
+// ============= ENDANGERED CULTURE REPORT MODELS =============
+
+model EndangeredReport {
+  id             Int          @id @default(autoincrement())
+  culture_name   String       @map("culture_name")
+  threat_type    String       @map("threat_type") // Jenis Ancaman
+  description    String       @db.Text
+  location       String // Lokasi lengkap
+  province       String? // Provinsi
+  city           String? // Kota
+  image_url      String?      @map("image_url") // Bukti foto/video
+  reporter_name  String?      @map("reporter_name") // Nama pelapor (opsional)
+  reporter_email String?      @map("reporter_email") // Email pelapor (opsional)
+  is_anonymous   Boolean      @default(false) @map("is_anonymous")
+  user_id        Int?         @map("user_id") // ID user jika login
+  status         ReportStatus @default(pending)
+  admin_notes    String?      @map("admin_notes") @db.Text // Catatan dari admin
+  reviewed_at    DateTime?    @map("reviewed_at")
+  reviewed_by    Int?         @map("reviewed_by") // Admin ID yang review
+  created_at     DateTime     @default(now()) @map("created_at")
+  updated_at     DateTime     @updatedAt @map("updated_at")
+
+  user     User? @relation("UserReports", fields: [user_id], references: [id], onDelete: SetNull)
+  reviewer User? @relation("ReviewedReports", fields: [reviewed_by], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([user_id])
+  @@index([province])
+  @@index([created_at])
+  @@map("endangered_reports")
+}
+
+enum ReportStatus {
+  pending // Menunggu review
+  approved // Disetujui
+  rejected // Ditolak
+}
+
+enum ThreatType {
+  modernization // Modernisasi
+  lack_of_interest // Kurangnya Minat
+  urbanization // Urbanisasi
+  natural_disaster // Bencana Alam
+  conflict // Konflik
+  economic_pressure // Tekanan Ekonomi
+  other // Lainnya
+}
+
+// ============= SCAN HISTORY MODELS =============
+
+model ScanHistory {
+  id          Int      @id @default(autoincrement())
+  user_id     Int?     @map("user_id") // nullable untuk guest user
+  culture_id  Int?     @map("culture_id") // reference ke culture jika sudah ada di database
+  object_name String   @map("object_name") // Nama objek yang di-scan (contoh: Batik Parang Rusak)
+  object_type String   @map("object_type") // Tipe objek (batik, wayang, keris, tarian, makanan, dll)
+  category_id Int?     @map("category_id") // Foreign key to categories
+  location    String? // Lokasi asal objek
+  province    String? // Provinsi
+  accuracy    String? // Persentage akurasi (contoh: "92%")
+  description String?  @db.Text // Deskripsi hasil scan
+  image_data  String?  @db.LongText // Base64 image data yang di-scan (opsional)
+  scan_result String?  @db.Text // JSON full result dari Gemini AI
+  created_at  DateTime @default(now()) @map("created_at")
+
+  user         User?     @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  culture      Culture?  @relation(fields: [culture_id], references: [id], onDelete: SetNull)
+  category_rel Category? @relation(fields: [category_id], references: [id], onDelete: SetNull)
+
+  @@index([user_id])
+  @@index([culture_id])
+  @@index([object_type])
+  @@index([province])
+  @@index([category_id])
+  @@index([created_at])
+  @@map("scan_history")
+}
+
+// ============= CONTRIBUTOR VERIFICATION MODELS =============
+
+model Contributor {
+  id                   Int                     @id @default(autoincrement())
+  user_id              Int                     @unique @map("user_id")
+  reason               String?                 @db.Text // Alasan ingin menjadi contributor
+  cultural_interest    String?                 @map("cultural_interest")
+  verification_status  VerificationStatus      @default(pending) @map("verification_status")
+  verified_by          Int?                    @map("verified_by") // Admin/Officer yang verifikasi
+  verified_at          DateTime?               @map("verified_at")
+  rejection_reason     String?                 @db.Text @map("rejection_reason")
+  created_at           DateTime                @default(now()) @map("created_at")
+  updated_at           DateTime                @updatedAt @map("updated_at")
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([verification_status])
+  @@index([created_at])
+  @@map("contributors")
+}
+
+enum VerificationStatus {
+  pending
+  approved
+  rejected
+}
